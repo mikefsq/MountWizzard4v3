@@ -50,6 +50,12 @@ class FilterAlpaca(AlpacaClass):
                 continue
             self.data[f'FILTER_NAME.FILTER_SLOT_NAME_{i:1.0f}'] = name
 
+        # fetch the current slot on connect so the gui shows the real filter
+        # instead of the default, unless the wheel is still moving (position -1)
+        position = self.getAlpacaProperty('position')
+        if position is not None and position != -1:
+            self.storePropertyToData(position, 'FILTER_SLOT.FILTER_SLOT_VALUE')
+
         return True
 
     def workerPollData(self):
@@ -73,5 +79,6 @@ class FilterAlpaca(AlpacaClass):
         if not self.deviceConnected:
             return False
 
-        self.setAlpacaProperty('position', Position=filterNumber)
+        # alpaca filterwheel Position is an Int32
+        self.setAlpacaProperty('position', Position=int(filterNumber))
         return True

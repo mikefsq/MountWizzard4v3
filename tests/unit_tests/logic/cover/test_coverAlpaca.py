@@ -58,7 +58,7 @@ def test_workerPollData_2(function):
 
 def test_closeCover_1(function):
     with mock.patch.object(function,
-                           'getAlpacaProperty'):
+                           'setAlpacaProperty'):
         suc = function.closeCover()
         assert not suc
 
@@ -66,14 +66,14 @@ def test_closeCover_1(function):
 def test_closeCover_2(function):
     function.deviceConnected = True
     with mock.patch.object(function,
-                           'getAlpacaProperty'):
+                           'setAlpacaProperty'):
         suc = function.closeCover()
         assert suc
 
 
 def test_openCover_1(function):
     with mock.patch.object(function,
-                           'getAlpacaProperty'):
+                           'setAlpacaProperty'):
         suc = function.openCover()
         assert not suc
 
@@ -81,14 +81,14 @@ def test_openCover_1(function):
 def test_openCover_2(function):
     function.deviceConnected = True
     with mock.patch.object(function,
-                           'getAlpacaProperty'):
+                           'setAlpacaProperty'):
         suc = function.openCover()
         assert suc
 
 
 def test_haltCover_1(function):
     with mock.patch.object(function,
-                           'getAlpacaProperty'):
+                           'setAlpacaProperty'):
         suc = function.haltCover()
         assert not suc
 
@@ -96,7 +96,7 @@ def test_haltCover_1(function):
 def test_haltCover_2(function):
     function.deviceConnected = True
     with mock.patch.object(function,
-                           'getAlpacaProperty'):
+                           'setAlpacaProperty'):
         suc = function.haltCover()
         assert suc
 
@@ -124,7 +124,7 @@ def test_lightOn_2(function):
 
 def test_lightOff_1(function):
     with mock.patch.object(function,
-                           'getAlpacaProperty'):
+                           'setAlpacaProperty'):
         suc = function.lightOff()
         assert not suc
 
@@ -132,7 +132,7 @@ def test_lightOff_1(function):
 def test_lightOff_2(function):
     function.deviceConnected = True
     with mock.patch.object(function,
-                           'getAlpacaProperty'):
+                           'setAlpacaProperty'):
         suc = function.lightOff()
         assert suc
 

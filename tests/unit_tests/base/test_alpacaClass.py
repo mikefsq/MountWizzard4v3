@@ -15,6 +15,8 @@
 #
 ###########################################################
 # standard libraries
+import socket
+import struct
 from unittest import mock
 
 # external packages
@@ -22,6 +24,7 @@ import PyQt5
 import pytest
 from PyQt5.QtCore import QThreadPool, QTimer
 import requests
+import numpy as np
 
 # local import
 import mw4.base.alpacaClass
@@ -331,6 +334,82 @@ def test_getAlpacaProperty_10(function):
         assert val == 'imagearray'
 
 
+def buildImageBytes(pixels, elementType=8, rank=2, dim1=2, dim2=2, dim3=0,
+                    errorNumber=0, dataStart=44):
+    """build a minimal ASCOM Alpaca imagebytes payload for tests"""
+    header = struct.pack('<iiiiiiiiiii',
+                         1,            # MetadataVersion
+                         errorNumber,  # ErrorNumber
+                         0,            # ClientTransactionID
+                         0,            # ServerTransactionID
+                         dataStart,    # DataStart
+                         elementType,  # ImageElementType
+                         elementType,  # TransmissionElementType
+                         rank,         # Rank
+                         dim1, dim2, dim3)
+    return header + pixels
+
+
+def test_getAlpacaProperty_imagebytes_1(function):
+    arr = np.array([[1, 2], [3, 4]], dtype=np.uint16)
+    content = buildImageBytes(arr.tobytes())
+
+    class Test:
+        status_code = 200
+        text = 'test'
+        headers = {'Content-Type': 'application/imagebytes'}
+    Test.content = content
+
+    function.deviceName = 'test'
+    with mock.patch.object(requests, 'get', return_value=Test()):
+        val = function.getAlpacaProperty('imagearray')
+        assert isinstance(val, np.ndarray)
+        assert val.shape == (2, 2)
+        assert val.dtype == np.uint16
+        assert (val == arr).all()
+
+
+def test_decodeImageBytes_1(function):
+    arr = np.arange(6, dtype=np.int32).reshape(2, 3)
+    content = buildImageBytes(arr.tobytes(), elementType=2, dim1=2, dim2=3)
+    function.deviceName = 'test'
+    val = function.decodeImageBytes(content, 'imagearray', 1)
+    assert val.shape == (2, 3)
+    assert val.dtype == np.int32
+    assert (val == arr).all()
+
+
+def test_decodeImageBytes_2_too_short(function):
+    function.deviceName = 'test'
+    val = function.decodeImageBytes(b'short', 'imagearray', 1)
+    assert val is None
+
+
+def test_decodeImageBytes_3_errorNumber(function):
+    msg = b'device error'
+    content = buildImageBytes(msg, errorNumber=1)
+    function.deviceName = 'test'
+    val = function.decodeImageBytes(content, 'imagearray', 1)
+    assert val is None
+    assert 'imagearray' in function.propertyExceptions
+
+
+def test_decodeImageBytes_4_unknown_type(function):
+    content = buildImageBytes(b'\x00\x00\x00\x00', elementType=99)
+    function.deviceName = 'test'
+    val = function.decodeImageBytes(content, 'imagearray', 1)
+    assert val is None
+
+
+def test_decodeImageBytes_5_rank3(function):
+    arr = np.arange(8, dtype=np.uint16).reshape(2, 2, 2)
+    content = buildImageBytes(arr.tobytes(), rank=3, dim1=2, dim2=2, dim3=2)
+    function.deviceName = 'test'
+    val = function.decodeImageBytes(content, 'imagearray', 1)
+    assert val.shape == (2, 2, 2)
+    assert (val == arr).all()
+
+
 def test_setAlpacaProperty_1(function):
     val = function.setAlpacaProperty('')
     assert val is None
@@ -468,6 +547,18 @@ def test_startTimer(function):
     assert suc
 
 
+def test_startTimer_floatUpdateRate(function):
+    # config stores updateRate as a float; QTimer.start needs an int msec
+    function.updateRate = 1000.0
+    with mock.patch.object(function.cycleData, 'start') as md, \
+         mock.patch.object(function.cycleDevice, 'start') as ds:
+        suc = function.startTimer()
+        assert suc
+        md.assert_called_once_with(1000)
+        ds.assert_called_once_with(1000)
+        assert type(md.call_args.args[0]) is int
+
+
 def test_stopTimer(function):
     with mock.patch.object(PyQt5.QtCore.QTimer,
                            'stop'):
@@ -583,8 +674,62 @@ def test_stopCommunication_1(function):
             assert not function.deviceConnected
 
 
+def test_discoverServers_1(function):
+    sock = mock.MagicMock()
+    sock.recvfrom.side_effect = [
+        (b'{"AlpacaPort": 11111}', ('192.168.1.10', 32227)),
+        (b'{"AlpacaPort": 11112}', ('192.168.1.11', 32227)),
+        socket.timeout,
+    ]
+    with mock.patch.object(socket, 'socket', return_value=sock):
+        val = function.discoverServers()
+        assert val == [('192.168.1.10', 11111), ('192.168.1.11', 11112)]
+
+
+def test_discoverServers_2(function):
+    sock = mock.MagicMock()
+    sock.recvfrom.side_effect = socket.timeout
+    with mock.patch.object(socket, 'socket', return_value=sock):
+        val = function.discoverServers()
+        assert val == []
+
+
+def test_discoverServers_3(function):
+    sock = mock.MagicMock()
+    sock.sendto.side_effect = OSError
+    with mock.patch.object(socket, 'socket', return_value=sock):
+        val = function.discoverServers()
+        assert val == []
+
+
+def test_discoverServers_4(function):
+    sock = mock.MagicMock()
+    sock.recvfrom.side_effect = [
+        (b'not json', ('192.168.1.10', 32227)),
+        socket.timeout,
+    ]
+    with mock.patch.object(socket, 'socket', return_value=sock):
+        val = function.discoverServers()
+        assert val == []
+
+
+def test_discoverServers_5(function):
+    sock = mock.MagicMock()
+    sock.recvfrom.side_effect = [
+        (b'{"AlpacaPort": 11111}', ('192.168.1.10', 32227)),
+        (b'{"AlpacaPort": 11111}', ('192.168.1.10', 32227)),
+        socket.timeout,
+    ]
+    with mock.patch.object(socket, 'socket', return_value=sock):
+        val = function.discoverServers()
+        assert val == [('192.168.1.10', 11111)]
+
+
 def test_discoverDevices_1(function):
     with mock.patch.object(function,
+                           'discoverServers',
+                           return_value=[('192.168.1.10', 11111)]), \
+         mock.patch.object(function,
                            'discoverAlpacaDevices',
                            return_value=[{'DeviceName': 'test',
                                           'DeviceNumber': 1,
@@ -596,12 +741,35 @@ def test_discoverDevices_1(function):
                                           },
                                          ]):
         val = function.discoverDevices('dome')
-        assert val == ['test:dome:1', 'test1:dome:3']
+        assert val == [
+            {'name': 'test:dome:1', 'host': '192.168.1.10', 'port': 11111},
+            {'name': 'test1:dome:3', 'host': '192.168.1.10', 'port': 11111},
+        ]
 
 
 def test_discoverDevices_2(function):
     with mock.patch.object(function,
-                           'discoverAlpacaDevices',
+                           'discoverServers',
                            return_value=[]):
         val = function.discoverDevices('dome')
         assert val == []
+
+
+def test_discoverDevices_3(function):
+    with mock.patch.object(function,
+                           'discoverServers',
+                           return_value=[('192.168.1.10', 11111),
+                                         ('192.168.1.11', 11112)]), \
+         mock.patch.object(function,
+                           'discoverAlpacaDevices',
+                           side_effect=[[{'DeviceName': 'camA',
+                                          'DeviceNumber': 0,
+                                          'DeviceType': 'Camera'}],
+                                        [{'DeviceName': 'efw',
+                                          'DeviceNumber': 0,
+                                          'DeviceType': 'Camera'}]]):
+        val = function.discoverDevices('camera')
+        assert val == [
+            {'name': 'camA:camera:0', 'host': '192.168.1.10', 'port': 11111},
+            {'name': 'efw:camera:0', 'host': '192.168.1.11', 'port': 11112},
+        ]

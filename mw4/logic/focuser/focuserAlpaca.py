@@ -34,6 +34,19 @@ class FocuserAlpaca(AlpacaClass):
         self.signals = signals
         self.data = data
 
+    def workerGetInitialConfig(self):
+        """
+        workerGetInitialConfig fetches the driver info and the current focuser
+        position right on connect, so the gui shows the real position instead of
+        the default 0 and relative moves are computed from a valid base.
+
+        :return: true for test purpose
+        """
+        super().workerGetInitialConfig()
+        self.getAndStoreAlpacaProperty('position',
+                                       'ABS_FOCUS_POSITION.FOCUS_ABSOLUTE_POSITION')
+        return True
+
     def workerPollData(self):
         """
         :return: true for test purpose
@@ -53,7 +66,10 @@ class FocuserAlpaca(AlpacaClass):
         if not self.deviceConnected:
             return False
 
-        self.setAlpacaProperty('move', Position=position)
+        # alpaca focuser Move expects an Int32 - the gui step widgets are
+        # QDoubleSpinBox, so position arrives as a float and a value like
+        # 18991.0 is rejected by the server as an invalid integer
+        self.setAlpacaProperty('move', Position=int(position))
         return True
 
     def halt(self):
@@ -63,5 +79,5 @@ class FocuserAlpaca(AlpacaClass):
         if not self.deviceConnected:
             return False
 
-        self.getAlpacaProperty('halt')
+        self.setAlpacaProperty('halt')
         return True

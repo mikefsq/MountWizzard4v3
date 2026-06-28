@@ -278,26 +278,48 @@ def test_discoverIndiDevices_2(function):
 
 
 def test_updateAlpacaDeviceNameList_1(function):
+    devices = [{'name': 'test1:camera:0', 'host': '192.168.1.10', 'port': 11111},
+               {'name': 'test2:camera:0', 'host': '192.168.1.11', 'port': 11112}]
     with mock.patch.object(function.ui.alpacaDeviceList,
                            'clear'):
         with mock.patch.object(function.ui.alpacaDeviceList,
                                'setView'):
-            suc = function.updateAlpacaDeviceNameList(['test1', 'test2'])
+            suc = function.updateAlpacaDeviceNameList(devices)
             assert suc
+
+
+def test_selectAlpacaDevice_1(function):
+    with mock.patch.object(function.ui.alpacaDeviceList,
+                           'currentData',
+                           return_value=None):
+        suc = function.selectAlpacaDevice()
+        assert not suc
+
+
+def test_selectAlpacaDevice_2(function):
+    with mock.patch.object(function.ui.alpacaDeviceList,
+                           'currentData',
+                           return_value=('192.168.1.10', 11111)):
+        suc = function.selectAlpacaDevice()
+        assert suc
+        assert function.ui.alpacaHostAddress.text() == '192.168.1.10'
+        assert function.ui.alpacaPort.text() == '11111'
 
 
 def test_discoverAlpacaDevices_1(function):
     with mock.patch.object(AlpacaClass,
                            'discoverDevices',
-                           return_value=()):
+                           return_value=[]):
         suc = function.discoverAlpacaDevices()
         assert not suc
 
 
 def test_discoverAlpacaDevices_2(function):
+    devices = [{'name': 'Test1:camera:0', 'host': '192.168.1.10', 'port': 11111},
+               {'name': 'Test2:camera:0', 'host': '192.168.1.11', 'port': 11112}]
     with mock.patch.object(AlpacaClass,
                            'discoverDevices',
-                           return_value=('Test1', 'Test2')):
+                           return_value=devices):
         suc = function.discoverAlpacaDevices()
         assert suc
 

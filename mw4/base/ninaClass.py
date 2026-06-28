@@ -176,8 +176,10 @@ class NINAClass(DriverData, QObject):
         """
         :return: true for test purpose
         """
-        self.cycleData.start(self.updateRate)
-        self.cycleDevice.start(self.updateRate)
+        # updateRate comes from the json config as a float - QTimer.start needs
+        # an int msec, a float raises TypeError and disables all polling
+        self.cycleData.start(int(self.updateRate))
+        self.cycleDevice.start(int(self.updateRate))
         return True
 
     def stopTimer(self):

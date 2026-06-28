@@ -294,6 +294,28 @@ def test_waitExposedAlpaca_4(function):
     assert suc
 
 
+def test_waitExposedAlpaca_timeout(function):
+    func = CameraAlpaca(app=App(), data={})
+    func.signals = Signals()
+    func.getAlpacaProperty = lambda a: False
+    func.abortExpose = False
+    with mock.patch.object(mw4.logic.camera.cameraSupport, 'sleepAndEvents'):
+        suc = func.waitExposedAlpaca(0)
+    assert suc
+    assert func.abortExpose
+
+
+def test_waitExposedAscom_timeout(function):
+    func = CameraAscom(app=App(), data={})
+    func.signals = Signals()
+    func.getAscomProperty = lambda a: False
+    func.abortExpose = False
+    with mock.patch.object(mw4.logic.camera.cameraSupport, 'sleepAndEvents'):
+        suc = func.waitExposedAscom(0)
+    assert suc
+    assert func.abortExpose
+
+
 def test_waitStart_1(function):
     function.data = {'Device.Message': 'test'}
     function.abortExpose = True

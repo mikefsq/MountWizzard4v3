@@ -15,12 +15,16 @@
 #
 ###########################################################
 # standard libraries
+import json
 import logging
+import socket
+import struct
 import uuid
 
 # external packages
 from PyQt5.QtCore import QTimer
 import requests
+import numpy as np
 
 # local imports
 from mw4.gui.utilities.toolsQtWidget import sleepAndEvents
@@ -36,6 +40,23 @@ class AlpacaClass(DriverData):
 
     ALPACA_TIMEOUT = 3
     CLIENT_ID = uuid.uuid4().int % 2**16
+    DISCOVERY_PORT = 32227
+    DISCOVERY_MESSAGE = b'alpacadiscovery1'
+    DISCOVERY_TIMEOUT = 2
+
+    # ASCOM Alpaca ImageBytes (application/imagebytes) transmission element
+    # types mapped to the corresponding numpy dtypes.
+    IMAGE_BYTES_DTYPES = {
+        1: np.int16,
+        2: np.int32,
+        3: np.float64,
+        4: np.float32,
+        5: np.uint64,
+        6: np.uint8,
+        7: np.int64,
+        8: np.uint16,
+        9: np.uint32,
+    }
 
     def __init__(self, app=None, data=None):
         super().__init__()
@@ -194,14 +215,15 @@ class AlpacaClass(DriverData):
         data = {'ClientTransactionID': uid,
                 'ClientID': self.CLIENT_ID}
 
+        self.log.debug(f'Search devices GET [{url}] params [{data}]')
         try:
             response = requests.get(url, params=data, timeout=self.ALPACA_TIMEOUT)
         except requests.exceptions.Timeout:
-            t = 'Search devices has timeout'
+            t = f'Search devices [{url}] has timeout'
             self.log.debug(t)
             return None
         except requests.exceptions.ConnectionError:
-            t = 'Search devices has connection error'
+            t = f'Search devices [{url}] has connection error'
             self.log.warning(t)
             return None
         except Exception as e:
@@ -209,6 +231,7 @@ class AlpacaClass(DriverData):
             self.log.error(t)
             return None
 
+        self.log.debug(f'Search devices [{url}] status [{response.status_code}]')
         if response.status_code == 400 or response.status_code == 500:
             t = f'Search devices stat 400/500, [{response.text}]'
             self.log.warning(t)
@@ -220,8 +243,7 @@ class AlpacaClass(DriverData):
             self.log.warning(t)
             return None
 
-        t = f'Search devices response: [{response}]'
-        self.log.trace(t)
+        self.log.debug(f'Search devices response: [{response}]')
         return response['Value']
 
     def getAlpacaProperty(self, valueProp, **data):
@@ -239,12 +261,18 @@ class AlpacaClass(DriverData):
         data['ClientTransactionID'] = uid
         data['ClientID'] = self.CLIENT_ID
 
+        # for images we ask the server for the fast binary ImageBytes transfer
+        # and fall back transparently to the legacy JSON path if not supported
+        isImage = valueProp == 'imagearray'
+        headers = {'Accept': 'application/imagebytes'} if isImage else None
+
         t = f'[{self.deviceName}] [{uid:10d}], get [{valueProp}], data:[{data}]'
         self.log.trace(t)
 
         try:
             response = requests.get(f'{self.baseUrl}/{valueProp}',
-                                    params=data, timeout=self.ALPACA_TIMEOUT)
+                                    params=data, headers=headers,
+                                    timeout=self.ALPACA_TIMEOUT)
         except requests.exceptions.Timeout:
             t = f'[{self.deviceName}] [{uid:10d}] has timeout'
             self.log.debug(t)
@@ -263,6 +291,10 @@ class AlpacaClass(DriverData):
             self.log.warning(t)
             return None
 
+        contentType = getattr(response, 'headers', {}).get('Content-Type', '')
+        if isImage and 'application/imagebytes' in contentType:
+            return self.decodeImageBytes(response.content, valueProp, uid)
+
         response = response.json()
         if response['ErrorNumber'] != 0:
             t = f'[{self.deviceName}] [{uid:10d}], response: [{response}]'
@@ -277,6 +309,51 @@ class AlpacaClass(DriverData):
             self.log.trace(f'[{self.deviceName}] [{uid:10d}]')
 
         return response['Value']
+
+    def decodeImageBytes(self, content, valueProp, uid):
+        """
+        decodeImageBytes decodes an ASCOM Alpaca ImageBytes
+        (application/imagebytes) payload. The 44 byte little-endian metadata
+        header is followed by the raw image data starting at DataStart. The
+        array is returned in [dim1, dim2] (NumX, NumY) order, matching the
+        nested list shape the legacy JSON ImageArray path produced, so the
+        downstream handling in retrieveFits stays unchanged.
+
+        :param content: raw binary response body
+        :param valueProp: requested property (for exception bookkeeping)
+        :param uid: client transaction id (for logging)
+        :return: numpy image array or None on failure
+        """
+        if len(content) < 44:
+            t = f'[{self.deviceName}] [{uid:10d}], imagebytes too short'
+            self.log.warning(t)
+            return None
+
+        errorNumber = struct.unpack_from('<i', content, 4)[0]
+        dataStart = struct.unpack_from('<i', content, 16)[0]
+        transmissionElementType = struct.unpack_from('<i', content, 24)[0]
+        rank = struct.unpack_from('<i', content, 28)[0]
+        dim1, dim2, dim3 = struct.unpack_from('<iii', content, 32)
+
+        if errorNumber != 0:
+            errorMessage = content[dataStart:].decode('utf-8', errors='replace')
+            t = f'[{self.deviceName}] [{uid:10d}], imagebytes error ' \
+                f'[{errorNumber}]: [{errorMessage}]'
+            self.log.warning(t)
+            self.propertyExceptions.append(valueProp)
+            return None
+
+        dtype = self.IMAGE_BYTES_DTYPES.get(transmissionElementType)
+        if dtype is None:
+            t = f'[{self.deviceName}] [{uid:10d}], imagebytes element type ' \
+                f'[{transmissionElementType}]'
+            self.log.warning(t)
+            return None
+
+        data = np.frombuffer(content, dtype=dtype, offset=dataStart)
+        shape = (dim1, dim2, dim3) if rank == 3 else (dim1, dim2)
+        self.log.trace(f'[{self.deviceName}] [{uid:10d}], imagebytes shape [{shape}]')
+        return data.reshape(shape)
 
     def setAlpacaProperty(self, valueProp, **data):
         """
@@ -375,8 +452,11 @@ class AlpacaClass(DriverData):
         """
         :return: true for test purpose
         """
-        self.cycleData.start(self.updateRate)
-        self.cycleDevice.start(self.updateRate)
+        # updateRate comes from the json config as a float (e.g. 1000.0), but
+        # QTimer.start expects an int msec - passing a float raises TypeError
+        # and silently leaves the device without any status/data polling
+        self.cycleData.start(int(self.updateRate))
+        self.cycleDevice.start(int(self.updateRate))
         return True
 
     def stopTimer(self):
@@ -475,13 +555,84 @@ class AlpacaClass(DriverData):
         self.msg.emit(0, 'ALPACA', 'Device  remove', f'{self.deviceName}')
         return True
 
+    def discoverServers(self):
+        """
+        discoverServers runs the standard ASCOM Alpaca discovery protocol
+        (IPv4). It broadcasts the ASCII probe 'alpacadiscovery1' as an UDP
+        datagram to the well known discovery port 32227. Every Alpaca server on
+        the local network answers with a JSON payload carrying the port its REST
+        api listens on. As several Alpaca servers may run on the same host on
+        different ports, all replies are collected until the socket times out.
+        The server address is taken from the sender of each reply, so the api
+        ports no longer have to be known/typed in by the user.
+
+        :return: list of (hostaddress, port) tuples of all answering servers
+        """
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        servers = []
+        seen = set()
+        try:
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+            sock.settimeout(self.DISCOVERY_TIMEOUT)
+            self.log.debug(f'Discovery broadcast -> 255.255.255.255:'
+                           f'[{self.DISCOVERY_PORT}] msg [{self.DISCOVERY_MESSAGE}] '
+                           f'timeout [{self.DISCOVERY_TIMEOUT}]s')
+            sock.sendto(self.DISCOVERY_MESSAGE,
+                        ('255.255.255.255', self.DISCOVERY_PORT))
+            while True:
+                try:
+                    data, sender = sock.recvfrom(1024)
+                except socket.timeout:
+                    break
+                self.log.debug(f'Discovery reply from [{sender}] raw [{data}]')
+                try:
+                    response = json.loads(data.decode('ascii', errors='ignore'))
+                    port = int(response['AlpacaPort'])
+                except (ValueError, KeyError, TypeError) as e:
+                    self.log.warning(f'Discovery bad reply from [{sender}] '
+                                     f'[{data}]: [{e}]')
+                    continue
+                entry = (sender[0], port)
+                if entry not in seen:
+                    seen.add(entry)
+                    servers.append(entry)
+        except OSError as e:
+            self.log.warning(f'Discovery socket error: [{e}]')
+        finally:
+            sock.close()
+
+        self.log.debug(f'Discovery found servers: [{servers}]')
+        return servers
+
     def discoverDevices(self, deviceType=''):
         """
-        """
-        devices = self.discoverAlpacaDevices()
-        if not devices:
-            return []
+        discoverDevices runs the standard Alpaca discovery, enumerates the
+        configured devices on every answering server and returns the ones
+        matching the requested device type / class. As discovered devices may
+        live on different servers/ports, each returned entry carries its own
+        host and port so the selection can be stored with the address it is
+        reachable on.
 
-        temp = [x for x in devices if x['DeviceType'].lower() == deviceType]
-        discoverList = [f'{x["DeviceName"]}:{deviceType}:{x["DeviceNumber"]}' for x in temp]
+        :param deviceType: alpaca device class to filter for
+        :return: list of dicts {'name', 'host', 'port'} of matching devices
+        """
+        self.log.debug(f'Discovery start type [{deviceType}]')
+        discoverList = []
+        for host, port in self.discoverServers():
+            self.hostaddress = host
+            self.port = port
+            devices = self.discoverAlpacaDevices()
+            self.log.debug(f'Discovery [{host}:{port}] devices: [{devices}]')
+            if not devices:
+                continue
+            for x in devices:
+                match = x.get('DeviceType', '').lower() == deviceType
+                self.log.debug(f'Discovery [{host}:{port}] candidate [{x}] '
+                               f'matches type [{deviceType}]: [{match}]')
+                if not match:
+                    continue
+                name = f'{x["DeviceName"]}:{deviceType}:{x["DeviceNumber"]}'
+                discoverList.append({'name': name, 'host': host, 'port': port})
+
+        self.log.debug(f'Discovery type [{deviceType}] result: [{discoverList}]')
         return discoverList

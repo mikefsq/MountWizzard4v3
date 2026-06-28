@@ -32,6 +32,15 @@ def function():
     yield func
 
 
+def test_workerGetInitialConfig_1(function):
+    with mock.patch.object(function,
+                           'getAlpacaProperty',
+                           return_value=12345):
+        suc = function.workerGetInitialConfig()
+        assert suc
+        assert function.data['ABS_FOCUS_POSITION.FOCUS_ABSOLUTE_POSITION'] == 12345
+
+
 def test_workerPollData_1(function):
     function.deviceConnected = False
     with mock.patch.object(function,
@@ -62,15 +71,18 @@ def test_move_1(function):
 def test_move_2(function):
     function.deviceConnected = True
     with mock.patch.object(function,
-                           'setAlpacaProperty'):
-        suc = function.move(position=0)
+                           'setAlpacaProperty') as setProp:
+        suc = function.move(position=18991.0)
         assert suc
+        # alpaca focuser Move needs an Int32, not a float like 18991.0
+        setProp.assert_called_with('move', Position=18991)
+        assert isinstance(setProp.call_args.kwargs['Position'], int)
 
 
 def test_halt_1(function):
     function.deviceConnected = False
     with mock.patch.object(function,
-                           'getAlpacaProperty'):
+                           'setAlpacaProperty'):
         suc = function.halt()
         assert not suc
 
@@ -78,6 +90,6 @@ def test_halt_1(function):
 def test_halt_2(function):
     function.deviceConnected = True
     with mock.patch.object(function,
-                           'getAlpacaProperty'):
+                           'setAlpacaProperty'):
         suc = function.halt()
         assert suc

@@ -66,6 +66,27 @@ def test_workerGetInitialConfig_4(function):
         assert function.data['FILTER_NAME.FILTER_SLOT_NAME_0'] == 'test'
 
 
+def test_workerGetInitialConfig_5(function):
+    # super() fetches 3 driver-info props, then names, then position
+    with mock.patch.object(function,
+                           'getAlpacaProperty',
+                           side_effect=['n', 'v', 'e', ['L', 'R', 'G'], 2]):
+        suc = function.workerGetInitialConfig()
+        assert suc
+        assert function.data['FILTER_NAME.FILTER_SLOT_NAME_0'] == 'L'
+        assert function.data['FILTER_SLOT.FILTER_SLOT_VALUE'] == 2
+
+
+def test_workerGetInitialConfig_6(function):
+    # wheel still moving on connect (position -1) -> slot not stored
+    with mock.patch.object(function,
+                           'getAlpacaProperty',
+                           side_effect=['n', 'v', 'e', ['L', 'R', 'G'], -1]):
+        suc = function.workerGetInitialConfig()
+        assert suc
+        assert 'FILTER_SLOT.FILTER_SLOT_VALUE' not in function.data
+
+
 def test_workerPollData_1(function):
     function.deviceConnected = False
     with mock.patch.object(function,

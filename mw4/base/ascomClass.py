@@ -70,8 +70,10 @@ class AscomClass(DriverData):
         """
         :return: true for test purpose
         """
-        self.cyclePollData.start(self.updateRate)
-        self.cyclePollStatus.start(self.updateRate)
+        # updateRate comes from the json config as a float - QTimer.start needs
+        # an int msec, a float raises TypeError and disables all polling
+        self.cyclePollData.start(int(self.updateRate))
+        self.cyclePollStatus.start(int(self.updateRate))
         return True
 
     def stopTimer(self):

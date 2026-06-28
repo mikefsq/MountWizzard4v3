@@ -62,7 +62,7 @@ class CoverAlpaca(AlpacaClass):
         if not self.deviceConnected:
             return False
 
-        self.getAlpacaProperty('closecover')
+        self.setAlpacaProperty('closecover')
         return True
 
     def openCover(self):
@@ -72,7 +72,7 @@ class CoverAlpaca(AlpacaClass):
         if not self.deviceConnected:
             return False
 
-        self.getAlpacaProperty('opencover')
+        self.setAlpacaProperty('opencover')
         return True
 
     def haltCover(self):
@@ -82,7 +82,7 @@ class CoverAlpaca(AlpacaClass):
         if not self.deviceConnected:
             return False
 
-        self.getAlpacaProperty('haltcover')
+        self.setAlpacaProperty('haltcover')
         return True
 
     def lightOn(self):
@@ -105,7 +105,7 @@ class CoverAlpaca(AlpacaClass):
         if not self.deviceConnected:
             return False
 
-        self.getAlpacaProperty('calibratoroff')
+        self.setAlpacaProperty('calibratoroff')
         return True
 
     def lightIntensity(self, value):

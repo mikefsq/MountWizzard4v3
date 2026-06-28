@@ -141,7 +141,7 @@ def test_expose_3(function):
 def test_abort_1(function):
     function.deviceConnected = False
     with mock.patch.object(function,
-                           'getAlpacaProperty',
+                           'setAlpacaProperty',
                            return_value=True):
         suc = function.abort()
         assert not suc
@@ -151,7 +151,7 @@ def test_abort_2(function):
     function.deviceConnected = True
     function.data['CAN_ABORT'] = False
     with mock.patch.object(function,
-                           'getAlpacaProperty',
+                           'setAlpacaProperty',
                            return_value=True):
         suc = function.abort()
         assert not suc
@@ -161,7 +161,7 @@ def test_abort_3(function):
     function.deviceConnected = True
     function.data['CAN_ABORT'] = True
     with mock.patch.object(function,
-                           'getAlpacaProperty',
+                           'setAlpacaProperty',
                            return_value=True):
         suc = function.abort()
         assert suc

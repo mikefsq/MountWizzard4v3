@@ -130,6 +130,7 @@ class DevicePopup(toolsQtWidget.MWidget):
         self.ui.ok.clicked.connect(self.storeConfig)
         self.ui.indiDiscover.clicked.connect(self.discoverIndiDevices)
         self.ui.alpacaDiscover.clicked.connect(self.discoverAlpacaDevices)
+        self.ui.alpacaDeviceList.activated.connect(self.selectAlpacaDevice)
         self.ui.sgproDiscover.clicked.connect(self.discoverSGProDevices)
         self.ui.ninaDiscover.clicked.connect(self.discoverNINADevices)
         self.ui.selectAstrometryIndexPath.clicked.connect(self.selectAstrometryIndexPath)
@@ -310,44 +311,64 @@ class DevicePopup(toolsQtWidget.MWidget):
         self.updateIndiDeviceNameList(deviceNames=deviceNames)
         return True
 
-    def updateAlpacaDeviceNameList(self, deviceNames):
+    def updateAlpacaDeviceNameList(self, devices):
         """
-        updateAlpacaDeviceNameList updates the indi device name selectors
-        combobox with the discovered entries. therefore it deletes the old list
-        and rebuild it new.
+        updateAlpacaDeviceNameList updates the alpaca device name selector
+        combobox with the discovered entries. As discovered devices may live on
+        different servers/ports, the host and port of each device are stored as
+        item data so selecting a device updates the host/port fields with the
+        address it is reachable on.
 
+        :param devices: list of dicts {'name', 'host', 'port'}
         :return: True for test purpose
         """
         self.ui.alpacaDeviceList.clear()
         self.ui.alpacaDeviceList.setView(QListView())
-        for deviceName in deviceNames:
-            self.ui.alpacaDeviceList.addItem(deviceName)
+        for device in devices:
+            self.ui.alpacaDeviceList.addItem(device['name'],
+                                             (device['host'], device['port']))
+        self.selectAlpacaDevice()
+        return True
+
+    def selectAlpacaDevice(self):
+        """
+        selectAlpacaDevice writes the host and port stored with the currently
+        selected discovered device into the host/port fields, so the selection
+        is stored with the address it actually answers on.
+
+        :return: True for test purpose
+        """
+        hostPort = self.ui.alpacaDeviceList.currentData()
+        if hostPort is None:
+            return False
+        self.ui.alpacaHostAddress.setText(f'{hostPort[0]}')
+        self.ui.alpacaPort.setText(f'{hostPort[1]}')
         return True
 
     def discoverAlpacaDevices(self):
         """
-        discoverAlpacaDevices looks all possible alpaca devices up from the
-        actual server and the selected device type.
+        discoverAlpacaDevices runs the standard Alpaca discovery and lists all
+        devices matching the selected device type across every server found on
+        the network.
 
         :return: success
         """
         alpaca = AlpacaClass(app=self.app)
-        alpaca.hostaddress = self.ui.alpacaHostAddress.text()
-        alpaca.port = self.ui.alpacaPort.text()
         alpaca.apiVersion = 1
 
         self.changeStyleDynamic(self.ui.alpacaDiscover, 'running', True)
-        deviceNames = alpaca.discoverDevices(deviceType=self.deviceType)
+        devices = alpaca.discoverDevices(deviceType=self.deviceType)
         self.changeStyleDynamic(self.ui.alpacaDiscover, 'running', False)
 
-        if not deviceNames:
+        if not devices:
             self.msg.emit(2, 'ALPACA', 'Device', 'No devices found')
             return False
 
-        for deviceName in deviceNames:
-            self.msg.emit(0, 'ALPACA', 'Device discovered', f'{deviceName}')
+        for device in devices:
+            self.msg.emit(0, 'ALPACA', 'Device discovered',
+                          f'{device["name"]} @ {device["host"]}:{device["port"]}')
 
-        self.updateAlpacaDeviceNameList(deviceNames=deviceNames)
+        self.updateAlpacaDeviceNameList(devices=devices)
         return True
 
     def updateSGProDeviceNameList(self, deviceNames):

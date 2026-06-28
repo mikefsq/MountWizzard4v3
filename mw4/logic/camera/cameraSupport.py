@@ -211,13 +211,22 @@ class CameraSupport:
         :return:
         """
         timeLeft = expTime
+        # hard upper bound so a stuck ImageReady poll cannot spin forever:
+        # the exposure plus a generous margin for download and slow drivers
+        timeout = expTime + 60
+        waited = 0
         while True:
             if self.abortExpose:
                 break
             if self.getAscomProperty('ImageReady'):
                 break
+            if waited >= timeout:
+                self.log.warning(f'Exposure wait timed out after {waited:3.0f}s')
+                self.abortExpose = True
+                break
             text = f'expose {timeLeft:3.0f} s'
             sleepAndEvents(100)
+            waited += 0.1
             self.signals.message.emit(text)
             if timeLeft >= 0.1:
                 timeLeft -= 0.1
@@ -231,13 +240,22 @@ class CameraSupport:
         :return:
         """
         timeLeft = expTime
+        # hard upper bound so a stuck imageready poll cannot spin forever:
+        # the exposure plus a generous margin for download and slow drivers
+        timeout = expTime + 60
+        waited = 0
         while True:
             if self.abortExpose:
                 break
             if self.getAlpacaProperty('imageready'):
                 break
+            if waited >= timeout:
+                self.log.warning(f'Exposure wait timed out after {waited:3.0f}s')
+                self.abortExpose = True
+                break
             text = f'expose {timeLeft:3.0f} s'
             sleepAndEvents(100)
+            waited += 0.1
             self.signals.message.emit(text)
             if timeLeft >= 0.1:
                 timeLeft -= 0.1

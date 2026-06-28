@@ -178,7 +178,7 @@ def test_slewCCW_2(function):
 def test_abortSlew_1(function):
     function.deviceConnected = False
     with mock.patch.object(function,
-                           'getAlpacaProperty'):
+                           'setAlpacaProperty'):
         suc = function.abortSlew()
         assert not suc
 
@@ -186,6 +186,6 @@ def test_abortSlew_1(function):
 def test_abortSlew_2(function):
     function.deviceConnected = True
     with mock.patch.object(function,
-                           'getAlpacaProperty'):
+                           'setAlpacaProperty'):
         suc = function.abortSlew()
         assert suc

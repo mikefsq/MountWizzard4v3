@@ -184,7 +184,7 @@ class CameraAlpaca(AlpacaClass, CameraSupport):
         if not canAbort:
             return False
 
-        self.getAlpacaProperty('stopexposure')
+        self.setAlpacaProperty('stopexposure')
         return True
 
     def sendCoolerSwitch(self, coolerOn=False):

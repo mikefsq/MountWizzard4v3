@@ -146,5 +146,5 @@ class DomeAlpaca(AlpacaClass):
         if not self.deviceConnected:
             return False
 
-        self.getAlpacaProperty('abortslew')
+        self.setAlpacaProperty('abortslew')
         return True
